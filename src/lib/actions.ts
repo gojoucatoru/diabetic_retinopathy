@@ -1,0 +1,279 @@
+
+'use server';
+
+import {
+  type DetectDiabeticRetinopathyOutput,
+  patientFormSchema,
+  type PatientFormValues,
+  type PatientDetails,
+  type RegistrationFormValues,
+  registrationSchema,
+  loginSchema,
+  LoginValues,
+  PatientScreening,
+  ChatMessage,
+  ChatState,
+} from '@/lib/types';
+import { addPatient, getPatientDetails, getPatientDetailsByPhoneNumber, findMedicalProfessional, getAllScreenings, getScreeningDetails as getScreeningDetailsService, addScreening as addScreeningService, seedMockData } from '@/services/patient-service';
+import { DRKnowledgeBase } from '@/services/chatbot/DRKnowledgeBase';
+import { HybridAIService } from '@/services/chatbot/HybridAIService';
+import { config } from 'dotenv';
+import { z } from 'zod';
+
+// Extend the server-side validation to include the analysis results
+const analysisResultSchema = z.object({
+  drClassification: z.enum(['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferative']),
+  confidenceScore: z.number(),
+  reportSummary: z.string(),
+});
+
+const serverPatientFormSchema = patientFormSchema.merge(analysisResultSchema);
+type ServerPatientFormValues = z.infer<typeof serverPatientFormSchema>;
+
+
+export type FormState = {
+  message: string;
+  data?: DetectDiabeticRetinopathyOutput & { patient: PatientDetails & { photoDataUri: string, bloodPressure?: string, heartRate?: string, hba1c?: string } };
+  error?: boolean;
+};
+
+export type FindPatientState = {
+    message: string;
+    data?: PatientDetails[];
+    error?: boolean;
+}
+
+export type RegistrationState = {
+    message: string;
+    error?: boolean;
+}
+
+export type LoginState = {
+    message: string;
+    error?: boolean;
+    user?: PatientDetails;
+}
+
+export type ScreeningListState = {
+    message: string;
+    data?: PatientScreening[];
+    error?: boolean;
+}
+
+export type ScreeningDetailState = {
+    message: string;
+    data?: PatientScreening & { reportSummary: string; photoDataUri: string; };
+    error?: boolean;
+}
+
+export async function continueChat(
+  prevState: any,
+  formData: FormData
+): Promise<ChatState> {
+  config({ path: '.env' });
+  const prompt = formData.get('prompt') as string;
+  const history = JSON.parse(formData.get('history') as string);
+  const provider = (formData.get('provider') || 'gemini') as 'gemini' | 'knowledge';
+
+  try {
+    const knowledgeBase = new DRKnowledgeBase();
+    const hybridService = new HybridAIService(knowledgeBase);
+    const response = await hybridService.getAIResponse(prompt, provider);
+
+    return {
+      role: 'assistant',
+      content: response.text,
+      suggestions: response.suggestions
+    };
+  } catch (e) {
+    const err = e as Error;
+    console.error('Chatbot error:', err);
+    return {
+      role: 'assistant',
+      content: "I'm sorry, something went wrong. Please try again later.",
+      error: true,
+      message: err.message,
+    }
+  }
+}
+
+export async function getScreeningDetails(screeningId: string): Promise<ScreeningDetailState> {
+    try {
+        const screening = await getScreeningDetailsService(screeningId);
+        if (!screening) {
+            return { message: `Screening with ID ${screeningId} not found.`, error: true };
+        }
+        return { message: 'Success', data: screening };
+    } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+        return { message: errorMessage, error: true };
+    }
+}
+
+
+export async function getAllPatientScreenings(): Promise<ScreeningListState> {
+    try {
+        const screenings = await getAllScreenings();
+        return { message: 'Success', data: screenings };
+    } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+        return { message: errorMessage, error: true };
+    }
+}
+
+
+export async function loginProfessional(values: LoginValues): Promise<LoginState> {
+    const validatedFields = loginSchema.safeParse(values);
+
+    if (!validatedFields.success) {
+        return { message: 'Invalid form data.', error: true };
+    }
+
+    try {
+        const professional = await findMedicalProfessional(validatedFields.data.name, validatedFields.data.phone);
+        if (professional) {
+            return { message: 'Login successful!', user: professional };
+        } else {
+            return { message: 'Invalid credentials. Please check name and phone number.', error: true };
+        }
+    } catch (error) {
+        console.error("Login Error:", error);
+        const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+        return { message: errorMessage, error: true };
+    }
+}
+
+
+export async function registerPatient(values: RegistrationFormValues): Promise<RegistrationState> {
+    const validatedFields = registrationSchema.safeParse(values);
+
+    if (!validatedFields.success) {
+        const errorMessages = Object.values(validatedFields.error.flatten().fieldErrors).flat().join(' ');
+        return {
+            message: `Invalid form data: ${errorMessages}`,
+            error: true,
+        };
+    }
+
+    try {
+        await addPatient(validatedFields.data);
+        return {
+            message: 'Registration successful!',
+            error: false,
+        };
+    } catch(error) {
+        console.error("Registration Error:", error);
+        const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+        return {
+            message: errorMessage,
+            error: true,
+        };
+    }
+}
+
+export async function findPatientProfiles(phoneNumber: string): Promise<FindPatientState> {
+    if (!phoneNumber) {
+        return {
+            message: "Phone number is required.",
+            error: true,
+        }
+    }
+    try {
+        const patients = await getPatientDetailsByPhoneNumber(phoneNumber);
+        
+        if (patients.length === 0) {
+            return {
+                message: `No patient profiles found for phone number ${phoneNumber}.`,
+                error: false, // Not a system error, just no results
+                data: []
+            };
+        }
+        return {
+            message: 'Patients found.',
+            data: patients,
+            error: false,
+        };
+    } catch(error) {
+        console.error('Find patient failed:', error);
+        const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+        return {
+            message: `An error occurred while finding patient: ${errorMessage}`,
+            error: true,
+        };
+    }
+}
+
+
+export async function analyzePatientData(
+  values: ServerPatientFormValues
+): Promise<FormState> {
+  
+  const validatedFields = serverPatientFormSchema.safeParse(values);
+  
+  if (!validatedFields.success) {
+    const errorMessages = Object.values(validatedFields.error.flatten().fieldErrors).flat().join(' ');
+    console.error(validatedFields.error.flatten().fieldErrors);
+    return {
+      message: `Invalid form data. ${errorMessages}`,
+      error: true,
+    };
+  }
+
+  const { patientId, photoDataUri, bloodPressure, heartRate, hba1c, drClassification, confidenceScore, reportSummary } = validatedFields.data;
+
+  try {
+    const patientDetails = await getPatientDetails(patientId);
+
+    if (!patientDetails) {
+        return {
+            message: `Patient with ID '${patientId}' not found.`,
+            error: true,
+        };
+    }
+
+    // Data is already analyzed, just save it
+     await addScreeningService(patientId, {
+      drClassification,
+      confidenceScore,
+      reportSummary,
+      photoDataUri,
+      bloodPressure,
+      heartRate,
+      hba1c,
+    });
+
+    return {
+      message: 'Analysis successful and saved.',
+      data: {
+        drClassification,
+        confidenceScore,
+        reportSummary,
+        patient: {
+            ...patientDetails,
+            photoDataUri: photoDataUri,
+            bloodPressure,
+            heartRate,
+            hba1c,
+        },
+      },
+      error: false,
+    };
+  } catch (error) {
+    console.error('Failed to save analysis:', error);
+    const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+    return {
+      message: `An error occurred while saving the analysis: ${errorMessage}`,
+      error: true,
+    };
+  }
+}
+
+export async function seedDatabase(): Promise<{message: string, error?: boolean}> {
+    try {
+        await seedMockData();
+        return { message: 'Database seeded successfully!' };
+    } catch(e) {
+        const err = e as Error;
+        return { message: `Failed to seed database: ${err.message}`, error: true };
+    }
+}
