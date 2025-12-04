@@ -1,5 +1,6 @@
 
 import type {NextConfig} from 'next';
+import 'dotenv/config'; // Loads .env automatically
 
 const nextConfig: NextConfig = {
   /* config options here */

@@ -1,5 +1,3 @@
-
-
 import { DRKnowledgeBase } from './DRKnowledgeBase';
 
 export class HybridAIService {
@@ -11,20 +9,41 @@ export class HybridAIService {
     }
   
     async getAIResponse(message: string, provider: 'gemini' | 'static') {
-      const systemPrompt = this.buildSystemPrompt();
-
-      // First, check the local knowledge base
+      // 1. Check the local knowledge base first
       const kbResponse = this.knowledgeBase.getResponse(message);
-      if (kbResponse.confidence > 0.9) { // High confidence from KB
+
+      // LOGIC FIX: Check if this is a conversation or a simple keyword search.
+      // If the message has more than 5 words, it's likely a sentence requiring synthesis.
+      const wordCount = message.trim().split(/\s+/).length;
+      const isConversational = wordCount > 5;
+
+      // 2. Static Short-Circuit
+      // We ONLY return the static response immediately if:
+      // A) It is a high confidence match (keyword found)
+      // AND
+      // B) It is NOT conversational (it is a short query like "Symptoms" or "What are stages?")
+      if (kbResponse.confidence > 0.9 && !isConversational) { 
           return kbResponse;
       }
+  
+      // 3. Prepare Context for Gemini
+      // If we found relevant info in the KB (confidence > 0.5), we pass it to Gemini.
+      // This allows Gemini to answer "What should I do at proliferative stage?" using the KB's definitions.
+      let contextInfo = "";
+      if (kbResponse.confidence > 0.5) {
+        contextInfo = kbResponse.text;
+      }
+
+      const systemPrompt = this.buildSystemPrompt(contextInfo);
   
       try {
         if (provider === 'gemini') {
           return await this.getGeminiResponse(message, systemPrompt);
         }
-        return {
-          text: "This is a static response. Please select an AI provider.",
+        
+        // Fallback: If provider is static but query was conversational, return KB if relevant
+        return kbResponse.confidence > 0.5 ? kbResponse : {
+          text: "I'm not sure about that. Could you rephrase?",
           confidence: 0.5,
           suggestions: ["What is diabetic retinopathy?"]
         };
@@ -38,8 +57,15 @@ export class HybridAIService {
       }
     }
   
-    buildSystemPrompt() {
-      return `You are a helpful assistant specialized in diabetic retinopathy. Respond kindly and informatively.`;
+    // Updated to accept context
+    buildSystemPrompt(contextInfo: string) {
+      let basePrompt = `You are a helpful, empathetic assistant specialized in diabetic retinopathy. Respond kindly and informatively.`;
+
+      if (contextInfo) {
+        basePrompt += `\n\nRELEVANT MEDICAL INFORMATION FROM KNOWLEDGE BASE:\n${contextInfo}\n\nINSTRUCTIONS: Use the information above to answer the user's question accurately. Adapt the tone to be conversational and address their specific personal situation directly.`;
+      }
+
+      return basePrompt;
     }
   
     async getGeminiResponse(message: string, systemPrompt: string) {
@@ -54,7 +80,7 @@ export class HybridAIService {
   
       try {
         const apiResponse = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
           {
             method: "POST",
             headers: {"Content-Type": "application/json"},
@@ -70,10 +96,10 @@ export class HybridAIService {
         
         const data = await apiResponse.json();
   
-        console.log("Gemini API Response:", JSON.stringify(data, null, 2));
+        // console.log("Gemini API Response:", JSON.stringify(data, null, 2));
   
         try {
-          const text = data.candidates[0].content.parts[0].text;
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
           if (text) {
              return { text: text.trim(), confidence: 0.85, suggestions: this.generateSuggestions() };
           }
@@ -94,4 +120,4 @@ export class HybridAIService {
       const suggestions = ["What are symptoms?", "Tell me about prevention", "Risk assessment"];
       return suggestions.sort(() => Math.random() - 0.5).slice(0, 3);
     }
-  }
+}
