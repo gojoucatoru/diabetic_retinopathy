@@ -3,6 +3,8 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { useToast } from '@/hooks/use-toast';
 import { analyzePatientData, findPatientProfiles } from '@/lib/actions';
 import { useAuth } from '@/hooks/use-auth';
@@ -13,10 +15,8 @@ import { ResultsCard } from '@/components/results-card';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Lightbulb, User, Loader2 } from 'lucide-react';
 import { PatientSelectionDialog } from '@/components/patient-selection-dialog';
-import type { PatientDetails, PatientFormValues } from '@/lib/types';
+import type { PatientDetails, PatientFormValues, DetectDiabeticRetinopathyOutput } from '@/lib/types';
 import { analyzeWithCustomModel } from '@/services/ml-model-service';
-import type { FormState } from '@/lib/actions';
-
 
 export default function UploadPage() {
   const { toast } = useToast();
@@ -26,8 +26,9 @@ export default function UploadPage() {
   const [selectedPatient, setSelectedPatient] = useState<PatientDetails | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isFindingPatient, startFindingTransition] = useTransition();
-  const [analysisResult, setAnalysisResult] = useState<FormState | null>(null);
+  const [analysisResult, setAnalysisResult] = useState<DetectDiabeticRetinopathyOutput | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [submittedData, setSubmittedData] = useState<PatientFormValues | null>(null);
 
 
   useEffect(() => {
@@ -85,26 +86,30 @@ export default function UploadPage() {
     setSelectedPatient(null);
     setPatientProfiles([]);
     setAnalysisResult(null);
+    setSubmittedData(null);
   };
 
   const handleAnalysis = async (values: PatientFormValues) => {
     if (!selectedPatient) return;
     setIsAnalyzing(true);
     setAnalysisResult(null);
+    setSubmittedData(null);
 
     try {
         // Step 1: Run analysis on the client side
-        const analysisOutput = await analyzeWithCustomModel({
+        const clientAnalysisOutput = await analyzeWithCustomModel({
             ...selectedPatient,
             photoDataUri: values.photoDataUri,
+            hba1c: values.hba1c,
+            bloodPressure: values.bloodPressure,
         });
 
         // Step 2: Prepare data for server action
         const serverPayload = {
             ...values,
-            drClassification: analysisOutput.drClassification,
-            confidenceScore: analysisOutput.confidenceScore,
-            reportSummary: analysisOutput.reportSummary,
+            drClassification: clientAnalysisOutput.drClassification,
+            confidenceScore: clientAnalysisOutput.confidenceScore,
+            reportSummary: clientAnalysisOutput.reportSummary,
         };
 
         // Step 3: Call server action to save data
@@ -114,7 +119,8 @@ export default function UploadPage() {
              toast({ variant: 'destructive', title: 'Error', description: result.message });
         } else {
             // Set the result for display
-            setAnalysisResult(result);
+            setAnalysisResult(clientAnalysisOutput);
+            setSubmittedData(values); // Store submitted vitals and image URI
             toast({ title: 'Success', description: 'Analysis complete and report generated.' });
         }
 
@@ -125,6 +131,111 @@ export default function UploadPage() {
         setIsAnalyzing(false);
     }
   }
+
+  const handleDownloadReport = () => {
+    if (!analysisResult || !selectedPatient || !user || !submittedData) {
+        toast({ variant: 'destructive', title: 'Error', description: 'Required data is missing for the report.' });
+        return;
+    }
+
+    const doc = new jsPDF();
+    const { drClassification, confidenceScore, reportSummary } = analysisResult;
+    const pageWidth = doc.internal.pageSize.getWidth();
+    let finalY = 0;
+
+    // Header
+    doc.setFontSize(22);
+    doc.setFont('helvetica', 'bold');
+    doc.text('SightRisk - AI Eye Screening Report', pageWidth / 2, 20, { align: 'center' });
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Screening Date: ${new Date().toLocaleDateString()}`, pageWidth / 2, 28, { align: 'center' });
+    doc.setDrawColor(34, 197, 94); // Primary color
+    doc.line(20, 32, pageWidth - 20, 32);
+
+    // Patient & Provider Info
+    autoTable(doc, {
+        startY: 40,
+        body: [
+            [
+                { content: 'Patient Information', styles: { fontStyle: 'bold', fillColor: '#f0fdf4' } },
+                { content: 'Provider Information', styles: { fontStyle: 'bold', fillColor: '#f0fdf4' } }
+            ],
+            [ `Name: ${selectedPatient.patientName}\nAge: ${selectedPatient.age}\nGender: ${selectedPatient.gender}`, `Name: ${user.patientName}\nLocation: SightRisk Clinic` ],
+        ],
+        theme: 'grid', styles: { cellPadding: 3, fontSize: 10 },
+    });
+    finalY = (doc as any).lastAutoTable.finalY;
+
+    // Image Analysis Result
+    doc.setFontSize(14);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Image Analysis Result', 20, finalY + 15);
+    autoTable(doc, {
+        startY: finalY + 20,
+        body: [
+            ['AI Classification:', drClassification],
+            ['Model Confidence:', `${(confidenceScore * 100).toFixed(2)}%`],
+        ],
+        theme: 'plain', styles: { fontSize: 11, cellPadding: 2 },
+    });
+    finalY = (doc as any).lastAutoTable.finalY;
+
+    // Multimodal Insights Section
+    const summaryParts = reportSummary.split(' The assessment was adjusted based on additional risk factors, including: ');
+    const confidenceMatch = summaryParts[0].match(/with a confidence of ([\d.]+)/);
+    const originalConfidence = confidenceMatch ? parseFloat(confidenceMatch[1]) : null;
+    const adjustment = originalConfidence ? confidenceScore - originalConfidence : 0;
+    
+    if (summaryParts.length > 1) {
+        const riskFactorsText = summaryParts[1].split('.')[0];
+        doc.setFontSize(14);
+        doc.setFont('helvetica', 'bold');
+        doc.text('Multimodal Insights', 20, finalY + 15);
+        autoTable(doc, {
+            startY: finalY + 20,
+            body: [[`The model's confidence was adjusted by ${(adjustment * 100).toFixed(1)}% based on the following clinical risk factors: ${riskFactorsText}`]],
+            theme: 'plain', styles: { fontSize: 11, cellPadding: 2 },
+        });
+        finalY = (doc as any).lastAutoTable.finalY;
+    }
+
+    // Vitals Section
+    doc.setFontSize(14);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Vitals & Glycemic Control', 20, finalY + 15);
+    autoTable(doc, {
+        startY: finalY + 20,
+        body: [[
+            `Blood Pressure: ${submittedData.bloodPressure || 'N/A'}`,
+            `Heart Rate: ${submittedData.heartRate || 'N/A'}`,
+            `HbA1c: ${submittedData.hba1c ? `${submittedData.hba1c}%` : 'N/A'}`,
+        ]],
+        theme: 'plain', styles: { fontSize: 11, cellPadding: 2 },
+    });
+    finalY = (doc as any).lastAutoTable.finalY;
+
+    // Summary & Recommendations
+    const baseSummary = summaryParts[0].replace(/ with a confidence of [\d.]+/, '') + '.';
+    doc.setFontSize(14);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Summary & Recommendations', 20, finalY + 15);
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'normal');
+    const summaryLines = doc.splitTextToSize(baseSummary, pageWidth - 40);
+    doc.text(summaryLines, 20, finalY + 22);
+
+    // Footer
+    const pageCount = (doc as any).internal.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
+        doc.setFontSize(9);
+        doc.text(`Page ${i} of ${pageCount}`, pageWidth / 2, 285, { align: 'center' });
+        doc.text('This is an AI-generated report and requires confirmation by a qualified medical professional.', pageWidth / 2, 290, { align: 'center' });
+    }
+
+    doc.save(`sightrisk-report-${selectedPatient.patientId}.pdf`);
+  };
   
   if (isLoading || !user) {
     return (
@@ -195,8 +306,17 @@ export default function UploadPage() {
                         </p>
                     </CardContent>
                 </Card>
-            ) : analysisResult?.data ? (
-              <ResultsCard data={analysisResult.data} />
+            ) : analysisResult && submittedData ? (
+              <ResultsCard 
+                analysisResult={analysisResult} 
+                vitals={{
+                    bloodPressure: submittedData.bloodPressure,
+                    heartRate: submittedData.heartRate,
+                    hba1c: submittedData.hba1c,
+                }}
+                fundusImageUri={submittedData.photoDataUri}
+                onDownload={handleDownloadReport} 
+               />
             ) : (
               <Card className="shadow-lg rounded-xl bg-primary/10 border-primary/20">
                 <CardHeader className="flex flex-row items-center gap-4">

@@ -13,6 +13,7 @@ import {
   PatientScreening,
   ChatMessage,
   ChatState,
+  DetectDiabeticRetinopathyOutputSchema,
 } from '@/lib/types';
 import { addPatient, getPatientDetails, getPatientDetailsByPhoneNumber, findMedicalProfessional, getAllScreenings, getScreeningDetails as getScreeningDetailsService, addScreening as addScreeningService, seedMockData } from '@/services/patient-service';
 import { DRKnowledgeBase } from '@/services/chatbot/DRKnowledgeBase';
@@ -20,15 +21,10 @@ import { HybridAIService } from '@/services/chatbot/HybridAIService';
 import { config } from 'dotenv';
 import { z } from 'zod';
 
-// Extend the server-side validation to include the analysis results
-const analysisResultSchema = z.object({
-  drClassification: z.enum(['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferative']),
-  confidenceScore: z.number(),
-  reportSummary: z.string(),
-});
-
-const serverPatientFormSchema = patientFormSchema.merge(analysisResultSchema);
-type ServerPatientFormValues = z.infer<typeof serverPatientFormSchema>;
+// This is the combined schema that represents the data sent from the client
+// after both patient info is submitted and analysis is complete.
+const analyzedPatientDataSchema = patientFormSchema.merge(DetectDiabeticRetinopathyOutputSchema);
+type AnalyzedPatientDataValues = z.infer<typeof analyzedPatientDataSchema>;
 
 
 export type FormState = {
@@ -205,21 +201,21 @@ export async function findPatientProfiles(phoneNumber: string): Promise<FindPati
 
 
 export async function analyzePatientData(
-  values: ServerPatientFormValues
+  values: AnalyzedPatientDataValues
 ): Promise<FormState> {
   
-  const validatedFields = serverPatientFormSchema.safeParse(values);
+  const validatedFields = analyzedPatientDataSchema.safeParse(values);
   
   if (!validatedFields.success) {
     const errorMessages = Object.values(validatedFields.error.flatten().fieldErrors).flat().join(' ');
     console.error(validatedFields.error.flatten().fieldErrors);
     return {
-      message: `Invalid form data. ${errorMessages}`,
+      message: `Invalid form data received by server action. ${errorMessages}`,
       error: true,
     };
   }
 
-  const { patientId, photoDataUri, bloodPressure, heartRate, hba1c, drClassification, confidenceScore, reportSummary } = validatedFields.data;
+  const { patientId, photoDataUri, bloodPressure, heartRate, hba1c, drClassification, confidenceScore, reportSummary, camHeatmapDataUri } = validatedFields.data;
 
   try {
     const patientDetails = await getPatientDetails(patientId);
@@ -231,7 +227,7 @@ export async function analyzePatientData(
         };
     }
 
-    // Data is already analyzed, just save it
+    // The heatmap data URI is not saved to the database, only the core results.
      await addScreeningService(patientId, {
       drClassification,
       confidenceScore,
@@ -248,6 +244,7 @@ export async function analyzePatientData(
         drClassification,
         confidenceScore,
         reportSummary,
+        camHeatmapDataUri, // Pass the heatmap data back to the client for display
         patient: {
             ...patientDetails,
             photoDataUri: photoDataUri,

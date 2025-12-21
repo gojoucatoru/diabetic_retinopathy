@@ -1,4 +1,3 @@
-
 import { z } from 'zod';
 
 export const loginSchema = z.object({
@@ -84,6 +83,8 @@ export type PatientDetails = {
 
 export type DetectDiabeticRetinopathyInput = PatientDetails & {
   photoDataUri: string;
+  hba1c?: string;
+  bloodPressure?: string;
 }
 
 export const DetectDiabeticRetinopathyOutputSchema = z.object({
@@ -96,6 +97,10 @@ export const DetectDiabeticRetinopathyOutputSchema = z.object({
   reportSummary: z
     .string()
     .describe("A short summary of the analysis, including findings and recommendations."),
+  camHeatmapDataUri: z
+    .string()
+    .describe("A data URI of the CAM heatmap overlayed on the original image.")
+    .optional(),
 });
 
 export type DetectDiabeticRetinopathyOutput = z.infer<
@@ -111,6 +116,7 @@ export type PatientScreening = {
   bloodPressure?: string;
   heartRate?: string;
   hba1c?: string;
+  camHeatmapDataUri?: string;
 };
 
 export type MedicalNote = {

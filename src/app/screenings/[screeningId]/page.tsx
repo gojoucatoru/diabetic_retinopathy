@@ -12,15 +12,17 @@ import { getScreeningDetails } from '@/lib/actions';
 import type { PatientScreening } from '@/lib/types';
 import { Header } from '@/components/header';
 import { Footer } from '@/components/footer';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader2, Download, User, Calendar, ShieldCheck, Info, FileText, CheckCircle, BrainCircuit, HeartPulse, Percent } from 'lucide-react';
+import { Loader2, Download, BrainCircuit, HeartPulse, Percent, ShieldCheck, FileText } from 'lucide-react';
 import { Logo } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { getBadgeVariant } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { ZoomableImage } from '@/components/ui/zoomable-image';
 
-type ScreeningReportData = PatientScreening & { reportSummary: string, photoDataUri: string };
+type ScreeningReportData = PatientScreening & { reportSummary: string, photoDataUri: string, camHeatmapDataUri?: string };
 
 const resultExplanations: Record<string, { title: string, text: string }> = {
     'No DR': {
@@ -58,6 +60,7 @@ export default function ScreeningReportPage() {
   const reportRef = useRef<HTMLDivElement>(null);
   const [screening, setScreening] = useState<ScreeningReportData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!authIsLoading && !user) {
@@ -174,14 +177,60 @@ export default function ScreeningReportPage() {
                             </div>
                         </div>
                     </section>
-
+                    
                     <section className="border-b pb-6 mb-6">
-                         <h2 className="text-sm font-semibold uppercase text-primary tracking-wider mb-3 border-b-2 border-primary/50 pb-1">Diabetic Retinopathy Screening Summary</h2>
+                        <h2 className="text-sm font-semibold uppercase text-primary tracking-wider mb-3 border-b-2 border-primary/50 pb-1">Diabetic Retinopathy Screening Summary</h2>
                         <div className="space-y-6">
-                            <div className="relative w-full aspect-[4/3] rounded-lg overflow-hidden border-2 border-gray-200 mx-auto max-w-md">
-                                <Image src={screening.photoDataUri} alt="Analyzed fundus" layout="fill" objectFit="cover" data-ai-hint="retina scan" />
-                                <p className="absolute bottom-0 w-full text-center text-xs text-white bg-black/50 py-1">Fundus Image</p>
-                            </div>
+                            <Dialog open={isDialogOpen} onOpenChange={setDialogOpen}>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mx-auto max-w-2xl">
+                                    <DialogTrigger asChild>
+                                        <div className="cursor-pointer">
+                                            <h3 className="text-center font-semibold mb-2">Original Image</h3>
+                                            <div className="relative aspect-[4/3] rounded-lg overflow-hidden border-2 border-gray-200">
+                                                <Image src={screening.photoDataUri} alt="Original fundus" layout="fill" objectFit="contain" />
+                                            </div>
+                                        </div>
+                                    </DialogTrigger>
+                                    {screening.camHeatmapDataUri && (
+                                        <DialogTrigger asChild>
+                                            <div className="cursor-pointer">
+                                                <h3 className="text-center font-semibold mb-2">AI Heatmap</h3>
+                                                <div className="relative aspect-[4/3] rounded-lg overflow-hidden border-2 border-gray-200">
+                                                    <Image src={screening.camHeatmapDataUri} alt="AI heatmap" layout="fill" objectFit="contain" />
+                                                </div>
+                                            </div>
+                                        </DialogTrigger>
+                                    )}
+                                </div>
+                                <DialogContent className="max-w-5xl h-[80vh]">
+                                    <DialogHeader>
+                                    <DialogTitle>Image Comparison</DialogTitle>
+                                    <DialogDescription>
+                                        Side-by-side view of the original retinal scan and the AI-generated heatmap. You can zoom and pan each image.
+                                    </DialogDescription>
+                                    </DialogHeader>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-[calc(100%-4rem)]">
+                                        <div className="flex flex-col h-full">
+                                            <h3 className="text-center font-semibold mb-2">Original Image</h3>
+                                            <div className="relative flex-1">
+                                                <ZoomableImage src={screening.photoDataUri} alt="Original fundus" />
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-col h-full">
+                                            <h3 className="text-center font-semibold mb-2">AI Heatmap</h3>
+                                            <div className="relative flex-1">
+                                                {screening.camHeatmapDataUri ? (
+                                                    <ZoomableImage src={screening.camHeatmapDataUri} alt="AI heatmap" />
+                                                ) : (
+                                                    <div className="w-full h-full flex items-center justify-center bg-gray-100 rounded-lg">
+                                                        <p className="text-muted-foreground">Heatmap not available</p>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </DialogContent>
+                            </Dialog>
 
                             <div className='space-y-4 max-w-xl mx-auto'>
                                 <div className="flex justify-between items-center">
@@ -202,7 +251,7 @@ export default function ScreeningReportPage() {
                             </div>
                         </div>
                     </section>
-                    
+
                      <section className="border-b pb-4 mb-6">
                         <h2 className="text-sm font-semibold uppercase text-primary tracking-wider mb-2 border-b-2 border-primary/50 pb-1">Vitals & Glycemic Control</h2>
                         <div className="grid grid-cols-3 gap-4 text-sm">
