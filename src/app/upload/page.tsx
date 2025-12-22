@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Lightbulb, User, Loader2 } from 'lucide-react';
 import { PatientSelectionDialog } from '@/components/patient-selection-dialog';
 import type { PatientDetails, PatientFormValues, DetectDiabeticRetinopathyOutput } from '@/lib/types';
-import { analyzeWithCustomModel } from '@/services/ml-model-service';
+import { ModelService } from '@/services/ml-model-service';
 
 export default function UploadPage() {
   const { toast } = useToast();
@@ -29,6 +29,23 @@ export default function UploadPage() {
   const [analysisResult, setAnalysisResult] = useState<DetectDiabeticRetinopathyOutput | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [submittedData, setSubmittedData] = useState<PatientFormValues | null>(null);
+  const [isModelReady, setIsModelReady] = useState(false);
+
+  useEffect(() => {
+    // Pre-load the model as soon as the page is mounted
+    ModelService.getInstance().then(() => {
+      setIsModelReady(true);
+      console.log("AI model is pre-loaded and ready.");
+    }).catch(error => {
+      console.error("Failed to pre-load AI model:", error);
+      toast({
+        variant: 'destructive',
+        title: 'Model Load Error',
+        description: 'The AI analysis model could not be loaded. Please try refreshing the page.',
+        duration: Infinity
+      });
+    });
+  }, [toast]);
 
 
   useEffect(() => {
@@ -96,8 +113,8 @@ export default function UploadPage() {
     setSubmittedData(null);
 
     try {
-        // Step 1: Run analysis on the client side
-        const clientAnalysisOutput = await analyzeWithCustomModel({
+        // Step 1: Run analysis on the client side using the pre-loaded model
+        const clientAnalysisOutput = await ModelService.analyzeWithCustomModel({
             ...selectedPatient,
             photoDataUri: values.photoDataUri,
             hba1c: values.hba1c,
@@ -249,6 +266,9 @@ export default function UploadPage() {
     );
   }
 
+  const formDisabled = isAnalyzing || !isModelReady;
+  const analysisButtonText = !isModelReady ? 'Model Loading...' : (isAnalyzing ? 'Analyzing...' : 'Analyze Retinopathy');
+
   return (
     <div className="flex flex-col min-h-screen bg-gray-50/50">
       <Header />
@@ -271,7 +291,8 @@ export default function UploadPage() {
                     <AnalysisForm 
                       onFindPatient={handleFindPatient} 
                       onAnalysisSubmit={handleAnalysis}
-                      isAnalyzing={isAnalyzing}
+                      isAnalyzing={formDisabled}
+                      analysisButtonText={analysisButtonText}
                       patientId={selectedPatient.patientId} 
                       onResetPatient={handleReset}
                       onViewHistory={() => router.push(`/patients/${selectedPatient.patientId}`)}
@@ -288,7 +309,7 @@ export default function UploadPage() {
                         <span className="ml-2">Finding patient...</span>
                     </div>
                 ) : (
-                    <AnalysisForm onFindPatient={handleFindPatient} isAnalyzing={isAnalyzing} onAnalysisSubmit={handleAnalysis} />
+                    <AnalysisForm onFindPatient={handleFindPatient} isAnalyzing={formDisabled} onAnalysisSubmit={handleAnalysis} analysisButtonText={analysisButtonText} />
                 )}
                 </>
               )}

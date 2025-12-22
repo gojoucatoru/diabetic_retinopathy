@@ -18,13 +18,14 @@ type AnalysisFormProps = {
   onFindPatient: (phoneNumber: string) => void;
   onAnalysisSubmit: (values: PatientFormValues) => void;
   isAnalyzing: boolean;
+  analysisButtonText: string;
   patientId?: string | null;
   onResetPatient?: () => void;
   onViewHistory?: () => void;
 };
 
 
-export function AnalysisForm({ onFindPatient, onAnalysisSubmit, isAnalyzing, patientId = null, onResetPatient, onViewHistory }: AnalysisFormProps) {
+export function AnalysisForm({ onFindPatient, onAnalysisSubmit, isAnalyzing, analysisButtonText, patientId = null, onResetPatient, onViewHistory }: AnalysisFormProps) {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
@@ -208,14 +209,8 @@ export function AnalysisForm({ onFindPatient, onAnalysisSubmit, isAnalyzing, pat
         
         <div className="flex flex-col sm:flex-row gap-2">
             <Button type="submit" disabled={isAnalyzing} className="flex-1 bg-accent hover:bg-accent/90 text-accent-foreground">
-              {isAnalyzing ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Analyzing...
-                </>
-              ) : (
-                'Analyze Retinopathy'
-              )}
+              {isAnalyzing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {analysisButtonText}
             </Button>
             <Button type="button" variant="secondary" onClick={onViewHistory} className="flex-1">
                 <History className="mr-2 h-4 w-4" /> View History
