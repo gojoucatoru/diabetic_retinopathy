@@ -42,7 +42,7 @@ const isMedicalQueryPrompt = ai.definePrompt({
 
   History:
   {{#each history}}
-  {{role}}: {{{content}}}
+  {{this.role}}: {{{this.content}}}
   {{/each}}
 
   User Prompt:
