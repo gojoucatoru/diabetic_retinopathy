@@ -40,6 +40,5 @@ export async function continueChat(
   prompt: string,
   history: ChatMessage[]
 ): Promise<string> {
-  // This is intentionally left blank to disable the chatbot
-  return "Chatbot is currently disabled.";
+  return await chatFlow({ history, prompt });
 }

@@ -17,6 +17,7 @@ import {
 } from '@/lib/types';
 import { addPatient, getPatientDetails, getPatientDetailsByPhoneNumber, findMedicalProfessional, getAllScreenings, getScreeningDetails as getScreeningDetailsService, addScreening as addScreeningService } from '@/services/patient-service';
 import { ai } from '@/ai/genkit';
+import { continueChat as continueChatFlow } from '@/ai/flows/chat';
 import { z } from 'zod';
 import { compare } from 'bcryptjs';
 
@@ -75,23 +76,13 @@ export async function continueChat(
   try {
     const history: ChatMessage[] = historyJson ? JSON.parse(historyJson) : [];
     
-    const llmHistory = history.map((msg) => ({
-      role: msg.role === 'user' ? ('user' as const) : ('model' as const),
-      content: [{ text: msg.content }],
-    }));
+    const responseText = await continueChatFlow(prompt, history);
 
-    const response = await ai.generate({
-      prompt: prompt,
-      history: llmHistory,
-      model: 'googleai/gemini-1.5-flash-latest',
-    });
-
-    const text = response.text;
     const suggestions = ["What are symptoms of DR?", "Prevention tips", "Treatment options"].sort(() => Math.random() - 0.5).slice(0, 3);
 
     return {
       role: 'assistant',
-      content: text,
+      content: responseText,
       suggestions: suggestions,
     };
   } catch (e) {
