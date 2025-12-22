@@ -16,8 +16,7 @@ import {
   DetectDiabeticRetinopathyOutputSchema,
 } from '@/lib/types';
 import { addPatient, getPatientDetails, getPatientDetailsByPhoneNumber, findMedicalProfessional, getAllScreenings, getScreeningDetails as getScreeningDetailsService, addScreening as addScreeningService, seedMockData } from '@/services/patient-service';
-import { DRKnowledgeBase } from '@/services/chatbot/DRKnowledgeBase';
-import { HybridAIService } from '@/services/chatbot/HybridAIService';
+import { ai } from '@/ai/genkit';
 import { config } from 'dotenv';
 import { z } from 'zod';
 import { hash } from 'bcryptjs';
@@ -67,27 +66,41 @@ export async function continueChat(
   prevState: any,
   formData: FormData
 ): Promise<ChatState> {
-  config({ path: '.env' });
   const prompt = formData.get('prompt') as string;
-  const history = JSON.parse(formData.get('history') as string);
-  const provider = (formData.get('provider') || 'gemini') as 'gemini' | 'knowledge';
+  const historyJson = formData.get('history') as string;
+  
+  if (!prompt) {
+    return { role: 'assistant', content: "I'm sorry, I didn't receive a message.", error: true };
+  }
 
   try {
-    const knowledgeBase = new DRKnowledgeBase();
-    const hybridService = new HybridAIService(knowledgeBase);
-    const response = await hybridService.getAIResponse(prompt, provider);
+    const history: ChatMessage[] = historyJson ? JSON.parse(historyJson) : [];
+    
+    const llmHistory = history.map((msg) => ({
+      role: msg.role === 'user' ? ('user' as const) : ('model' as const),
+      content: [{ text: msg.content }],
+    }));
+
+    const response = await ai.generate({
+      prompt: prompt,
+      history: llmHistory,
+      model: 'googleai/gemini-1.5-flash-latest',
+    });
+
+    const text = response.text;
+    const suggestions = ["What are symptoms of DR?", "Prevention tips", "Treatment options"].sort(() => Math.random() - 0.5).slice(0, 3);
 
     return {
       role: 'assistant',
-      content: response.text,
-      suggestions: response.suggestions
+      content: text,
+      suggestions: suggestions,
     };
   } catch (e) {
     const err = e as Error;
     console.error('Chatbot error:', err);
     return {
       role: 'assistant',
-      content: "I'm sorry, something went wrong. Please try again later.",
+      content: "I'm sorry, something went wrong while contacting the AI. Please try again later.",
       error: true,
       message: err.message,
     }

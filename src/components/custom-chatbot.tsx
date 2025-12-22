@@ -2,7 +2,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useActionState } from 'react';
-import { Settings, X, Send, Bot, User, Trash2, MessageSquare, Loader2 } from 'lucide-react';
+import { X, Send, Bot, Trash2, MessageSquare, Loader2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from './ui/card';
 import { Input } from './ui/input';
@@ -11,9 +11,6 @@ import { continueChat } from '@/lib/actions';
 import { cn } from '@/lib/utils';
 import type { ChatMessage, ChatState } from '@/lib/types';
 import { ScrollArea } from './ui/scroll-area';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
-import { RadioGroup, RadioGroupItem } from './ui/radio-group';
-import { Label } from './ui/label';
 
 const initialMessages: ChatMessage[] = [
     {
@@ -28,10 +25,7 @@ export function CustomChatbot() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [input, setInput] = useState('');
-  const [showSettings, setShowSettings] = useState(false);
-  const [aiProvider, setAiProvider] = useState('gemini'); // 'knowledge' or 'gemini'
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   
   const [state, formAction, isPending] = useActionState<ChatState, FormData>(continueChat, { role: 'assistant', content: null });
@@ -45,13 +39,13 @@ export function CustomChatbot() {
         behavior: 'smooth',
       });
     }
-  }, [messages]);
+  }, [messages, isPending]);
 
   useEffect(() => {
     if (state?.role === 'assistant' && state?.content) {
       setMessages(prev => [...prev, { role: 'assistant', content: state.content as string, suggestions: state.suggestions }]);
     }
-  }, [state])
+  }, [state]);
 
   const handleFormAction = (formData: FormData) => {
     const prompt = formData.get('prompt') as string;
@@ -62,7 +56,6 @@ export function CustomChatbot() {
 
     const history = messages.map(({suggestions, ...rest}) => rest);
     formData.append("history", JSON.stringify(history));
-    formData.append("provider", aiProvider);
     
     formAction(formData);
     setInput('');
@@ -70,8 +63,6 @@ export function CustomChatbot() {
   
   const handleSuggestionClick = (suggestion: string) => {
     setInput(suggestion);
-    // Use a short timeout to allow React to update the input's value
-    // before the form submission is triggered.
     setTimeout(() => {
         submitButtonRef.current?.click();
     }, 0);
@@ -113,12 +104,11 @@ export function CustomChatbot() {
               </div>
             <div className='-space-y-1'>
                 <CardTitle className="text-base font-semibold">DR Assistant</CardTitle>
-                <p className="text-xs text-muted-foreground">{aiProvider === 'knowledge' ? 'Using Knowledge Base' : 'AI Enhanced'}</p>
+                <p className="text-xs text-muted-foreground">AI Enhanced</p>
             </div>
           </div>
           <div className='flex items-center'>
             <Button variant="ghost" size="icon" onClick={clearChat} className='h-8 w-8' title="Clear Chat"><Trash2 size={16} /></Button>
-            <Button variant="ghost" size="icon" onClick={() => setShowSettings(true)} className='h-8 w-8' title="Settings"><Settings size={16} /></Button>
             <Button variant="ghost" size="icon" onClick={toggleChat} className='h-8 w-8' title="Close"><X className="h-5 w-5" /></Button>
           </div>
         </CardHeader>
@@ -169,7 +159,7 @@ export function CustomChatbot() {
         )}
         
          <CardFooter className="p-2 border-t">
-          <form ref={formRef} action={handleFormAction} className="flex w-full items-center gap-2">
+          <form action={handleFormAction} className="flex w-full items-center gap-2">
             <Input
               name="prompt"
               value={input}
@@ -185,33 +175,6 @@ export function CustomChatbot() {
           </form>
         </CardFooter>
       </Card>
-      
-      <Dialog open={showSettings} onOpenChange={setShowSettings}>
-        <DialogContent>
-            <DialogHeader>
-                <DialogTitle>Chatbot Settings</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-                <Label>AI Provider</Label>
-                <RadioGroup value={aiProvider} onValueChange={setAiProvider}>
-                    <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="knowledge" id="knowledge" />
-                        <Label htmlFor="knowledge" className='font-normal'>
-                           <span className='font-medium'>Knowledge Base</span>
-                           <p className='text-xs text-muted-foreground'>Fast, curated responses for specific DR questions.</p>
-                        </Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="gemini" id="gemini" />
-                        <Label htmlFor="gemini" className='font-normal'>
-                            <span className='font-medium'>AI Enhanced</span>
-                            <p className='text-xs text-muted-foreground'>Slower, powerful responses for general health questions.</p>
-                        </Label>
-                    </div>
-                </RadioGroup>
-            </div>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
