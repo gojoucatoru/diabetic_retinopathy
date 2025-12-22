@@ -136,13 +136,20 @@ export async function findMedicalProfessional(phoneNumber: string): Promise<(Pat
 export async function addScreening(patientId: string, analysisData: Omit<PatientScreening, 'screeningId' | 'patient' | 'date'> & { photoDataUri: string, reportSummary: string, camHeatmapDataUri?: string }): Promise<string> {
     const screeningRef = collection(db, "screenings");
     
-    const screeningData: any = {
-        ...analysisData,
+    // Create a clean object to avoid sending undefined fields to Firestore
+    const screeningData: { [key: string]: any } = {
         patientId: patientId,
-        date: Timestamp.now()
+        date: Timestamp.now(),
+        drClassification: analysisData.drClassification,
+        confidenceScore: analysisData.confidenceScore,
+        reportSummary: analysisData.reportSummary,
+        photoDataUri: analysisData.photoDataUri,
+        bloodPressure: analysisData.bloodPressure,
+        heartRate: analysisData.heartRate,
+        hba1c: analysisData.hba1c,
     };
 
-    // Only include camHeatmapDataUri if it is not undefined
+    // Only include camHeatmapDataUri if it exists
     if (analysisData.camHeatmapDataUri) {
         screeningData.camHeatmapDataUri = analysisData.camHeatmapDataUri;
     }

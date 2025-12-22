@@ -20,6 +20,7 @@ import { DRKnowledgeBase } from '@/services/chatbot/DRKnowledgeBase';
 import { HybridAIService } from '@/services/chatbot/HybridAIService';
 import { config } from 'dotenv';
 import { z } from 'zod';
+import { hash } from 'bcryptjs';
 
 // This is the combined schema that represents the data sent from the client
 // after both patient info is submitted and analysis is complete.
@@ -126,11 +127,18 @@ export async function loginProfessional(values: LoginValues): Promise<LoginState
     }
 
     try {
-        const professional = await findMedicalProfessional(validatedFields.data.name, validatedFields.data.phone);
-        if (professional) {
-            return { message: 'Login successful!', user: professional };
+        const professional = await findMedicalProfessional(validatedFields.data.phone);
+        if (!professional) {
+             return { message: 'Invalid credentials. Please check phone number.', error: true };
+        }
+
+        const isPasswordValid = await hash(validatedFields.data.password, professional.password);
+
+        if (isPasswordValid) {
+            const { password, ...user } = professional;
+            return { message: 'Login successful!', user: user };
         } else {
-            return { message: 'Invalid credentials. Please check name and phone number.', error: true };
+            return { message: 'Invalid credentials. Please check your password.', error: true };
         }
     } catch (error) {
         console.error("Login Error:", error);
@@ -258,7 +266,7 @@ export async function analyzePatientData(
     };
   } catch (error) {
     console.error('Failed to save analysis:', error);
-    const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+    const errorMessage = error instanceof Error ? error.message : 'An error occurred while saving the analysis.';
     return {
       message: `An error occurred while saving the analysis: ${errorMessage}`,
       error: true,
