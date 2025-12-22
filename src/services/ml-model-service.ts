@@ -10,6 +10,7 @@ import type { DetectDiabeticRetinopathyInput, DetectDiabeticRetinopathyOutput } 
 class ModelServiceController {
   private static instance: ModelServiceController;
   private session: InferenceSession | null = null;
+  private segmentationSession: InferenceSession | null = null;
   private loadingPromise: Promise<void> | null = null;
   private weights: any = null;
 
@@ -26,25 +27,25 @@ class ModelServiceController {
 
   private async init(): Promise<void> {
     try {
-      console.log("Initializing ModelService: Loading ONNX model and weights...");
+      console.log("Initializing ModelService: Loading ONNX models and weights...");
       const modelPath = '/dr_resnet152_cbam_cam.onnx';
       const weightsPath = '/resnet152_cbam_weights.json';
+      const segmentationModelPath = '/lesion_segmentation.onnx';
 
-      const [modelResponse, weightsResponse] = await Promise.all([
+      const [modelResponse, weightsResponse, segmentationResponse] = await Promise.all([
         fetch(modelPath),
-        fetch(weightsPath)
+        fetch(weightsPath),
+        fetch(segmentationModelPath)
       ]);
 
-      if (!modelResponse.ok) {
-        throw new Error(`Network error: Failed to fetch model at ${modelPath}`);
-      }
-      if (!weightsResponse.ok) {
-        throw new Error(`Failed to fetch weights from ${weightsPath}`);
-      }
-
-      const [modelBuffer, weightsData] = await Promise.all([
+      if (!modelResponse.ok) throw new Error(`Network error: Failed to fetch model at ${modelPath}`);
+      if (!weightsResponse.ok) throw new Error(`Failed to fetch weights from ${weightsPath}`);
+      if (!segmentationResponse.ok) throw new Error(`Failed to fetch segmentation model from ${segmentationModelPath}`);
+      
+      const [modelBuffer, weightsData, segmentationBuffer] = await Promise.all([
         modelResponse.arrayBuffer(),
-        weightsResponse.json()
+        weightsResponse.json(),
+        segmentationResponse.arrayBuffer()
       ]);
       
       this.weights = this.extractWeights(weightsData, weightsPath);
@@ -52,11 +53,14 @@ class ModelServiceController {
       this.session = await InferenceSession.create(modelBuffer, {
         executionProviders: ['wasm']
       });
+
+      this.segmentationSession = await InferenceSession.create(segmentationBuffer, {
+        executionProviders: ['wasm']
+      });
       
-      console.log("Model and weights loaded successfully.");
+      console.log("All models and weights loaded successfully.");
     } catch (error) {
       console.error("Failed to initialize ModelService:", error);
-      // This will cause the getInstance promise to reject, which will be caught in the UI.
       throw error;
     }
   }
@@ -111,8 +115,86 @@ class ModelServiceController {
       throw new Error("The analysis model encountered an error. This can happen if the input image is invalid or your browser is not supported. Please try again or contact support.");
     }
   }
+  
+  public async segmentLesions(imageDataUri: string): Promise<string> {
+    if (!this.segmentationSession) {
+      throw new Error("Segmentation model is not initialized.");
+    }
+    console.log("Starting lesion segmentation...");
 
-  private async preprocessImage(imageDataUri: string): Promise<Tensor> {
+    try {
+        const imageTensor = await this.preprocessImage(imageDataUri, 512); // Use 512 for segmentation model
+        const feeds = { [this.segmentationSession.inputNames[0]]: imageTensor };
+        const outputMap = await this.segmentationSession.run(feeds);
+        const maskTensor = outputMap[this.segmentationSession.outputNames[0]];
+
+        const segmentedImageUri = await this.overlayMask(imageDataUri, maskTensor);
+        console.log("Lesion segmentation complete.");
+        return segmentedImageUri;
+
+    } catch (error) {
+        console.error("Error during lesion segmentation:", error);
+        throw new Error("Failed to perform lesion segmentation.");
+    }
+  }
+  
+  private async overlayMask(originalImageUri: string, maskTensor: Tensor): Promise<string> {
+    const originalImage = new Image();
+    await new Promise((resolve, reject) => {
+        originalImage.onload = resolve;
+        originalImage.onerror = reject;
+        originalImage.src = originalImageUri;
+    });
+
+    const { width: imgWidth, height: imgHeight } = originalImage;
+    const canvas = document.createElement('canvas');
+    canvas.width = imgWidth;
+    canvas.height = imgHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not get canvas context');
+    
+    ctx.drawImage(originalImage, 0, 0, imgWidth, imgHeight);
+
+    const maskData = maskTensor.data as Float32Array;
+    const [,, maskHeight, maskWidth] = maskTensor.dims;
+
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = maskWidth;
+    maskCanvas.height = maskHeight;
+    const maskCtx = maskCanvas.getContext('2d');
+    if (!maskCtx) throw new Error('Could not get mask canvas context');
+    
+    const imageData = maskCtx.createImageData(maskWidth, maskHeight);
+    const colors = [
+        [255, 0, 0, 150],    // Red: Microaneurysms
+        [0, 255, 0, 150],    // Green: Hemorrhages
+        [255, 255, 0, 150],  // Yellow: Hard Exudates
+        [0, 0, 255, 150],    // Blue: Soft Exudates
+    ];
+
+    for (let c = 0; c < 4; c++) { // 4 lesion types
+        for (let y = 0; y < maskHeight; y++) {
+            for (let x = 0; x < maskWidth; x++) {
+                const index = (c * maskHeight * maskWidth) + (y * maskWidth) + x;
+                const maskValue = maskData[index];
+                if (maskValue > 0.5) { // Threshold
+                    const pixelIndex = (y * maskWidth + x) * 4;
+                    imageData.data[pixelIndex] = colors[c][0];
+                    imageData.data[pixelIndex + 1] = colors[c][1];
+                    imageData.data[pixelIndex + 2] = colors[c][2];
+                    imageData.data[pixelIndex + 3] = colors[c][3];
+                }
+            }
+        }
+    }
+    maskCtx.putImageData(imageData, 0, 0);
+
+    ctx.drawImage(maskCanvas, 0, 0, imgWidth, imgHeight);
+    return canvas.toDataURL();
+  }
+
+
+  private async preprocessImage(imageDataUri: string, size: number = 224): Promise<Tensor> {
     const image = new Image();
     image.src = imageDataUri;
     await new Promise((resolve, reject) => {
@@ -121,7 +203,6 @@ class ModelServiceController {
     });
 
     const canvas = document.createElement('canvas');
-    const size = 224;
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -130,7 +211,9 @@ class ModelServiceController {
     ctx.drawImage(image, 0, 0, size, size);
     let imgData = ctx.getImageData(0, 0, size, size);
 
-    imgData = this.applyClahe(imgData);
+    if (size === 224) { // Only apply CLAHE for classification model
+        imgData = this.applyClahe(imgData);
+    }
 
     const { data } = imgData;
     const float32Data = new Float32Array(1 * 3 * size * size);
@@ -174,7 +257,7 @@ class ModelServiceController {
           for (let x = 0; x < tileWidth; x++) {
             const pixelX = startX + x, pixelY = startY + y;
             if (pixelX < width && pixelY < height) {
-              hist[Math.round(yChannel[pixelY * width + pixelX])]++;
+              hist[Math.round(yChannel[pixelY * width + px])]++;
             }
           }
         }
@@ -355,4 +438,11 @@ export const ModelService = new (class {
     const service = await this.getInstance();
     return service.analyzeWithCustomModel(input);
   }
+
+  async segmentLesions(imageDataUri: string): Promise<string> {
+    const service = await this.getInstance();
+    return service.segmentLesions(imageDataUri);
+  }
 })();
+
+    
