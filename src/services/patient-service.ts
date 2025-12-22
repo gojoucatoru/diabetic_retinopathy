@@ -4,6 +4,7 @@
 import { db } from '@/lib/firebase';
 import { collection, doc, addDoc, getDoc, getDocs, query, where, updateDoc, Timestamp, orderBy, limit } from 'firebase/firestore';
 import { addDays, subYears } from 'date-fns';
+import { hash, compare } from 'bcryptjs';
 
 
 import type { PatientDetails, RegistrationFormValues, PatientScreening, MedicalNote, EditProfileFormValues } from "@/lib/types";
@@ -39,11 +40,13 @@ export async function addPatient(data: RegistrationFormValues): Promise<string> 
             dob: Timestamp.fromDate(data.dob),
             age: calculateAge(data.dob),
         });
-    } else if (data.userType === 'professional') {
+    } else if (data.userType === 'professional' && data.password) {
+        const hashedPassword = await hash(data.password, 10);
         docRef = await addDoc(collectionRef, {
             ...commonData,
             licenseNumber: data.licenseNumber,
             specialization: data.specialization,
+            password: hashedPassword,
         });
     } else {
         throw new Error('Invalid user type or missing required fields.');
@@ -109,12 +112,11 @@ export async function getPatientDetailsByPhoneNumber(phoneNumber: string): Promi
     return Promise.all(querySnapshot.docs.map(doc => docToPatientDetails(doc)));
 }
 
-export async function findMedicalProfessional(name: string, phoneNumber: string): Promise<PatientDetails | null> {
+export async function findMedicalProfessional(phoneNumber: string): Promise<(PatientDetails & {password: string}) | null> {
     const professionalsRef = collection(db, 'professionals');
     const q = query(
         professionalsRef, 
         where('phone', '==', phoneNumber),
-        where('patientName', '==', name),
         limit(1)
     );
     const querySnapshot = await getDocs(q);
@@ -122,16 +124,30 @@ export async function findMedicalProfessional(name: string, phoneNumber: string)
     if (querySnapshot.empty) {
         return null;
     }
-    return docToPatientDetails(querySnapshot.docs[0]);
+    const profDoc = querySnapshot.docs[0];
+    const professionalData = await docToPatientDetails(profDoc);
+    
+    return {
+        ...professionalData,
+        password: profDoc.data().password
+    };
 }
 
 export async function addScreening(patientId: string, analysisData: Omit<PatientScreening, 'screeningId' | 'patient' | 'date'> & { photoDataUri: string, reportSummary: string, camHeatmapDataUri?: string }): Promise<string> {
     const screeningRef = collection(db, "screenings");
-    const docRef = await addDoc(screeningRef, {
+    
+    const screeningData: any = {
         ...analysisData,
         patientId: patientId,
         date: Timestamp.now()
-    });
+    };
+
+    // Only include camHeatmapDataUri if it is not undefined
+    if (analysisData.camHeatmapDataUri) {
+        screeningData.camHeatmapDataUri = analysisData.camHeatmapDataUri;
+    }
+
+    const docRef = await addDoc(screeningRef, screeningData);
     
     await updateDoc(docRef, { screeningId: docRef.id });
     return docRef.id;
@@ -296,7 +312,8 @@ const mockPatients = [
 ];
 
 const mockProfessionals = [
-  { userType: 'professional' as const, name: 'Dr. Evelyn Reed', email: 'e.reed@clinic.com', phone: '+1800111222', specialization: 'Ophthalmologist', licenseNumber: 'OP54321', address: '101 Vision Ct, Meditown', gender: 'Female' as const },
+  { userType: 'professional' as const, name: 'Dr. Nitin Arora', email: 'dr.nitin@clinic.com', phone: '+1800111222', specialization: 'Ophthalmologist', licenseNumber: 'OP54321', address: '101 Vision Ct, Meditown', gender: 'Male' as const, password: 'password123'},
+  { userType: 'professional' as const, name: 'Dr. Amrita Dahiya', email: 'dr.amrita@clinic.com', phone: '+1800333444', specialization: 'Retina Specialist', licenseNumber: 'OP65432', address: '202 Lens Ave, Healthburg', gender: 'Female' as const, password: 'password123'},
 ];
 
 const mockScreeningLevels: PatientScreening['drClassification'][] = ['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferative'];
@@ -311,6 +328,17 @@ export async function seedMockData() {
         console.log("Seeding mock professionals...");
         for (const prof of mockProfessionals) {
             await addPatient(prof);
+        }
+    } else {
+        // If professionals exist, let's just ensure they have hashed passwords
+        const allProfsSnapshot = await getDocs(profsRef);
+        for(const profDoc of allProfsSnapshot.docs) {
+            const data = profDoc.data();
+            if (data.password && !data.password.startsWith('$2a$')) {
+                console.log(`Updating password for ${data.patientName}`);
+                const hashedPassword = await hash(data.password, 10);
+                await updateDoc(profDoc.ref, { password: hashedPassword });
+            }
         }
     }
 
