@@ -126,9 +126,27 @@ class ModelServiceController {
         const imageTensor = await this.preprocessImageForSegmentation(imageDataUri);
         const feeds = { [this.segmentationSession.inputNames[0]]: imageTensor };
         const outputMap = await this.segmentationSession.run(feeds);
-        const maskTensor = outputMap[this.segmentationSession.outputNames[0]];
+        const rawOutput = outputMap[this.segmentationSession.outputNames[0]];
+        
+        // Post-process the raw output to get the final mask
+        const [batch, channels, height, width] = rawOutput.dims;
+        const rawData = rawOutput.data as Float32Array;
+        const predMask = new Uint8Array(height * width);
 
-        const segmentedImageUri = await this.overlayMask(imageDataUri, maskTensor);
+        for (let i = 0; i < height * width; i++) {
+            let maxVal = -Infinity;
+            let maxIndex = 0;
+            for (let c = 0; c < channels; c++) {
+                const val = rawData[i + c * (height * width)];
+                if (val > maxVal) {
+                    maxVal = val;
+                    maxIndex = c;
+                }
+            }
+            predMask[i] = maxIndex;
+        }
+
+        const segmentedImageUri = await this.overlayMask(imageDataUri, predMask, width, height);
         console.log("Lesion segmentation complete.");
         return segmentedImageUri;
 
@@ -138,59 +156,56 @@ class ModelServiceController {
     }
   }
   
-  private async overlayMask(originalImageUri: string, maskTensor: Tensor): Promise<string> {
-    const originalImage = new Image();
-    await new Promise((resolve, reject) => {
-        originalImage.onload = resolve;
-        originalImage.onerror = reject;
-        originalImage.src = originalImageUri;
-    });
+  private async overlayMask(originalImageUri: string, predMask: Uint8Array, maskWidth: number, maskHeight: number): Promise<string> {
+      const originalImage = new Image();
+      await new Promise((resolve, reject) => {
+          originalImage.onload = resolve;
+          originalImage.onerror = reject;
+          originalImage.src = originalImageUri;
+      });
 
-    const { width: imgWidth, height: imgHeight } = originalImage;
-    const canvas = document.createElement('canvas');
-    canvas.width = imgWidth;
-    canvas.height = imgHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Could not get canvas context');
-    
-    ctx.drawImage(originalImage, 0, 0, imgWidth, imgHeight);
+      const { width: imgWidth, height: imgHeight } = originalImage;
+      const finalCanvas = document.createElement('canvas');
+      finalCanvas.width = imgWidth;
+      finalCanvas.height = imgHeight;
+      const finalCtx = finalCanvas.getContext('2d');
+      if (!finalCtx) throw new Error('Could not get final canvas context');
 
-    const maskData = maskTensor.data as Float32Array;
-    const [,, maskHeight, maskWidth] = maskTensor.dims;
+      // 1. Draw the original image first
+      finalCtx.drawImage(originalImage, 0, 0, imgWidth, imgHeight);
 
-    const maskCanvas = document.createElement('canvas');
-    maskCanvas.width = maskWidth;
-    maskCanvas.height = maskHeight;
-    const maskCtx = maskCanvas.getContext('2d');
-    if (!maskCtx) throw new Error('Could not get mask canvas context');
-    
-    const imageData = maskCtx.createImageData(maskWidth, maskHeight);
-    const colors = [
-        [255, 0, 0, 150],    // Red: Microaneurysms
-        [0, 255, 0, 150],    // Green: Hemorrhages
-        [255, 255, 0, 150],  // Yellow: Hard Exudates
-        [0, 0, 255, 150],    // Blue: Soft Exudates
-    ];
+      // 2. Create the colored mask from the prediction
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = maskWidth;
+      maskCanvas.height = maskHeight;
+      const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+      if (!maskCtx) throw new Error('Could not get mask canvas context');
+      
+      const imageData = maskCtx.createImageData(maskWidth, maskHeight);
+      const colors: { [key: number]: [number, number, number] } = {
+          1: [255, 0, 0],   // EX (Red)
+          2: [0, 255, 0],   // HE (Green)
+          3: [255, 255, 0], // MA (Yellow)
+          4: [0, 0, 255]    // SE (Blue)
+      };
 
-    for (let c = 0; c < 4; c++) { // 4 lesion types
-        for (let y = 0; y < maskHeight; y++) {
-            for (let x = 0; x < maskWidth; x++) {
-                const index = (c * maskHeight * maskWidth) + (y * maskWidth) + x;
-                const maskValue = maskData[index];
-                if (maskValue > 0.5) { // Threshold
-                    const pixelIndex = (y * maskWidth + x) * 4;
-                    imageData.data[pixelIndex] = colors[c][0];
-                    imageData.data[pixelIndex + 1] = colors[c][1];
-                    imageData.data[pixelIndex + 2] = colors[c][2];
-                    imageData.data[pixelIndex + 3] = colors[c][3];
-                }
-            }
-        }
-    }
-    maskCtx.putImageData(imageData, 0, 0);
+      for (let i = 0; i < predMask.length; i++) {
+          const classId = predMask[i];
+          const color = colors[classId];
+          if (color) { // If classId is 1, 2, 3, or 4
+              imageData.data[i * 4] = color[0];
+              imageData.data[i * 4 + 1] = color[1];
+              imageData.data[i * 4 + 2] = color[2];
+              imageData.data[i * 4 + 3] = 150; // Alpha
+          }
+          // If classId is 0 (background), we do nothing, leaving it transparent
+      }
+      maskCtx.putImageData(imageData, 0, 0);
 
-    ctx.drawImage(maskCanvas, 0, 0, imgWidth, imgHeight);
-    return canvas.toDataURL();
+      // 3. Overlay the colored mask canvas on top of the original image
+      finalCtx.drawImage(maskCanvas, 0, 0, imgWidth, imgHeight);
+      
+      return finalCanvas.toDataURL();
   }
 
   private async preprocessImageForSegmentation(imageDataUri: string): Promise<Tensor> {
