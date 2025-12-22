@@ -60,6 +60,13 @@ const planAndRecommendations: Record<DetectDiabeticRetinopathyOutput['drClassifi
     'Proliferative': 'Immediate/urgent referral to a retinal specialist is required for treatment, likely including laser therapy or anti-VEGF injections, to manage neovascularization and preserve sight.',
 };
 
+const legendData = [
+  { color: 'bg-red-500', label: 'EX' },
+  { color: 'bg-green-500', label: 'HE' },
+  { color: 'bg-yellow-400', label: 'MA' },
+  { color: 'bg-blue-500', label: 'SE' },
+];
+
 export function ResultsCard({ analysisResult, vitals, fundusImageUri, onDownload }: ResultsCardProps) {
     const { toast } = useToast();
     const { drClassification, confidenceScore, reportSummary, camHeatmapDataUri } = analysisResult;
@@ -120,9 +127,21 @@ export function ResultsCard({ analysisResult, vitals, fundusImageUri, onDownload
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
         <div className="absolute bottom-2 left-4">
-            <span className="text-xs font-semibold bg-black/50 text-white py-1 px-2 rounded-md">
-                {getImageLabel()}
-            </span>
+             {view === 'segmentation' ? (
+                <div className="flex flex-wrap gap-x-3 gap-y-1 items-center rounded-lg bg-black/60 p-1.5 backdrop-blur-sm">
+                  <span className="text-xs font-semibold text-white mr-2">Legend:</span>
+                  {legendData.map(item => (
+                    <div key={item.label} className="flex items-center gap-1.5">
+                      <div className={`w-3 h-3 rounded-full ${item.color}`} />
+                      <span className="text-white text-xs font-mono">{item.label}</span>
+                    </div>
+                  ))}
+                </div>
+            ) : (
+                 <span className="text-xs font-semibold bg-black/50 text-white py-1 px-2 rounded-md">
+                    {getImageLabel()}
+                </span>
+            )}
         </div>
         <div className="absolute top-2 right-2 flex flex-col gap-1">
              <Button 
@@ -307,3 +326,4 @@ const VitalCard = ({ icon: Icon, label, value }: { icon: React.ElementType, labe
     
 
     
+
