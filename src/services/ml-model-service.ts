@@ -201,26 +201,31 @@ class ModelServiceController {
       image.onload = resolve;
       image.onerror = reject;
     });
-
+  
+    // 1. Resize the image first
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Could not get canvas context');
-    
     ctx.drawImage(image, 0, 0, size, size);
     const imgData = ctx.getImageData(0, 0, size, size);
     const { data } = imgData;
+  
+    // 2. Convert to CHW tensor and scale to [0, 1]
     const float32Data = new Float32Array(3 * size * size);
     const channelSize = size * size;
-
-    // This loop correctly converts HWC[0-255] to CHW[0-1]
+  
     for (let i = 0; i < channelSize; i++) {
-        float32Data[i] = data[i * 4] / 255.0; // R
-        float32Data[i + channelSize] = data[i * 4 + 1] / 255.0; // G
-        float32Data[i + 2 * channelSize] = data[i * 4 + 2] / 255.0; // B
+        const r = data[i * 4 + 0];
+        const g = data[i * 4 + 1];
+        const b = data[i * 4 + 2];
+
+        float32Data[i] = r / 255.0; // R channel
+        float32Data[i + channelSize] = g / 255.0; // G channel
+        float32Data[i + 2 * channelSize] = b / 255.0; // B channel
     }
-    
+  
     return new Tensor('float32', float32Data, [1, 3, size, size]);
   }
 
