@@ -16,7 +16,7 @@ const structuredResponseSchema = z.object({
   response: z.string().describe('The answer to the user query.'),
 });
 
-const isMedicalQueryPrompt = ai.definePrompt({
+export const continueChat = ai.definePrompt({
   name: 'isMedicalQuery',
   model: 'googleai/gemini-1.5-flash',
   input: {
@@ -49,19 +49,3 @@ const isMedicalQueryPrompt = ai.definePrompt({
   {{{prompt}}}
   `,
 });
-
-export async function continueChat(
-  prompt: string,
-  history: ChatMessage[]
-): Promise<string> {
-  if (!prompt) {
-    return "I can't help if you don't ask a question!";
-  }
-  
-  const { output } = await isMedicalQueryPrompt({ history, prompt });
-  if (output === null) {
-    return "I'm sorry, I was unable to process that. Could you please rephrase?";
-  }
-
-  return output.response;
-}

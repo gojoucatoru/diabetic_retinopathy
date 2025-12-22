@@ -76,7 +76,12 @@ export async function continueChat(
   try {
     const history: ChatMessage[] = historyJson ? JSON.parse(historyJson) : [];
     
-    const responseText = await continueChatFlow(prompt, history);
+    const { output } = await continueChatFlow({ prompt, history });
+    if (output === null) {
+      throw new Error("AI returned null output.");
+    }
+
+    const responseText = output.response;
 
     const suggestions = ["What are symptoms of DR?", "Prevention tips", "Treatment options"].sort(() => Math.random() - 0.5).slice(0, 3);
 
