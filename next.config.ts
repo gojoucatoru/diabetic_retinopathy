@@ -4,6 +4,7 @@ import 'dotenv/config'; // Loads .env automatically
 
 const nextConfig: NextConfig = {
   /* config options here */
+  reactStrictMode: false,
   typescript: {
     ignoreBuildErrors: true,
   },
