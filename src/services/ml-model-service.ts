@@ -85,7 +85,7 @@ class ModelServiceController {
     console.log("Starting analysis with pre-loaded model...");
 
     try {
-      const imageTensor = await this.preprocessImageForClassification(input.photoDataUri);
+      const imageTensor = await this.preprocessImage(input.photoDataUri);
 
       const feeds: Record<string, Tensor> = {};
       feeds[this.session.inputNames[0]] = imageTensor;
@@ -171,10 +171,8 @@ class ModelServiceController {
       const finalCtx = finalCanvas.getContext('2d');
       if (!finalCtx) throw new Error('Could not get final canvas context');
 
-      // 1. Draw the original image first
       finalCtx.drawImage(originalImage, 0, 0, imgWidth, imgHeight);
 
-      // 2. Create the colored mask from the prediction
       const maskCanvas = document.createElement('canvas');
       maskCanvas.width = maskWidth;
       maskCanvas.height = maskHeight;
@@ -182,27 +180,25 @@ class ModelServiceController {
       if (!maskCtx) throw new Error('Could not get mask canvas context');
       
       const imageData = maskCtx.createImageData(maskWidth, maskHeight);
-      const colors: { [key: number]: [number, number, number] } = {
-          1: [255, 0, 0],   // EX (Red)
-          2: [0, 255, 0],   // HE (Green)
-          3: [255, 255, 0], // MA (Yellow)
-          4: [0, 0, 255]    // SE (Blue)
+      const colors: { [key: number]: [number, number, number, number] } = {
+          1: [255, 0, 0, 150],   // EX (Red)
+          2: [0, 255, 0, 150],   // HE (Green)
+          3: [255, 255, 0, 150], // MA (Yellow)
+          4: [0, 0, 255, 150]    // SE (Blue)
       };
 
       for (let i = 0; i < predMask.length; i++) {
           const classId = predMask[i];
           const color = colors[classId];
-          if (color) { // If classId is 1, 2, 3, or 4
+          if (color) {
               imageData.data[i * 4] = color[0];
               imageData.data[i * 4 + 1] = color[1];
               imageData.data[i * 4 + 2] = color[2];
-              imageData.data[i * 4 + 3] = 150; // Alpha
+              imageData.data[i * 4 + 3] = color[3];
           }
-          // If classId is 0 (background), we do nothing, leaving it transparent
       }
       maskCtx.putImageData(imageData, 0, 0);
 
-      // 3. Overlay the colored mask canvas on top of the original image
       finalCtx.drawImage(maskCanvas, 0, 0, imgWidth, imgHeight);
       
       return finalCanvas.toDataURL();
@@ -216,36 +212,32 @@ class ModelServiceController {
       image.onload = resolve;
       image.onerror = reject;
     });
-  
-    // 1. Resize the image first
+
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Could not get canvas context');
+
     ctx.drawImage(image, 0, 0, size, size);
     const imgData = ctx.getImageData(0, 0, size, size);
-    const { data } = imgData;
-  
-    // 2. Convert to CHW tensor and scale to [0, 1]
+    const { data } = imgData; // data is Uint8ClampedArray in HWC layout
+
     const float32Data = new Float32Array(3 * size * size);
     const channelSize = size * size;
-  
-    for (let i = 0; i < channelSize; i++) {
-        const r = data[i * 4 + 0];
-        const g = data[i * 4 + 1];
-        const b = data[i * 4 + 2];
 
-        float32Data[i] = r / 255.0; // R channel
-        float32Data[i + channelSize] = g / 255.0; // G channel
-        float32Data[i + 2 * channelSize] = b / 255.0; // B channel
+    for (let i = 0; i < channelSize; i++) {
+        // HWC to CHW conversion and scaling
+        float32Data[i] = data[i * 4 + 0] / 255.0; // R channel
+        float32Data[i + channelSize] = data[i * 4 + 1] / 255.0; // G channel
+        float32Data[i + 2 * channelSize] = data[i * 4 + 2] / 255.0; // B channel
     }
-  
+
     return new Tensor('float32', float32Data, [1, 3, size, size]);
   }
 
 
-  private async preprocessImageForClassification(imageDataUri: string, size: number = 224): Promise<Tensor> {
+  private async preprocessImage(imageDataUri: string, size: number = 224): Promise<Tensor> {
     const image = new Image();
     image.src = imageDataUri;
     await new Promise((resolve, reject) => {
@@ -262,9 +254,7 @@ class ModelServiceController {
     ctx.drawImage(image, 0, 0, size, size);
     let imgData = ctx.getImageData(0, 0, size, size);
 
-    if (size === 224) { // Only apply CLAHE for classification model
-        imgData = this.applyClahe(imgData);
-    }
+    imgData = this.applyClahe(imgData);
 
     const { data } = imgData;
     const float32Data = new Float32Array(1 * 3 * size * size);
