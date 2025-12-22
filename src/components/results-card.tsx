@@ -116,7 +116,7 @@ export function ResultsCard({ analysisResult, vitals, fundusImageUri, onDownload
         <img 
             src={getCurrentImage()} 
             alt="Fundus" 
-            className="w-full h-48 object-cover" 
+            className="w-full h-48 object-contain" 
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
         <div className="absolute bottom-2 left-4">
@@ -303,5 +303,7 @@ const VitalCard = ({ icon: Icon, label, value }: { icon: React.ElementType, labe
         </div>
     </div>
 );
+
+    
 
     
