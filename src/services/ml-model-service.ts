@@ -211,13 +211,14 @@ class ModelServiceController {
     ctx.drawImage(image, 0, 0, size, size);
     const imgData = ctx.getImageData(0, 0, size, size);
     const { data } = imgData;
-    const float32Data = new Float32Array(1 * 3 * size * size);
+    const float32Data = new Float32Array(3 * size * size);
+    const channelSize = size * size;
 
-    // This loop converts the image to a [0, 1] range tensor (C x H x W)
-    for (let i = 0; i < size * size; i++) {
-      float32Data[i] = data[i * 4] / 255.0; // R
-      float32Data[i + size * size] = data[i * 4 + 1] / 255.0; // G
-      float32Data[i + 2 * size * size] = data[i * 4 + 2] / 255.0; // B
+    // This loop correctly converts HWC[0-255] to CHW[0-1]
+    for (let i = 0; i < channelSize; i++) {
+        float32Data[i] = data[i * 4] / 255.0; // R
+        float32Data[i + channelSize] = data[i * 4 + 1] / 255.0; // G
+        float32Data[i + 2 * channelSize] = data[i * 4 + 2] / 255.0; // B
     }
     
     return new Tensor('float32', float32Data, [1, 3, size, size]);
