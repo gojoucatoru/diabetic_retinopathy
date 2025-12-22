@@ -257,7 +257,7 @@ class ModelServiceController {
           for (let x = 0; x < tileWidth; x++) {
             const pixelX = startX + x, pixelY = startY + y;
             if (pixelX < width && pixelY < height) {
-              hist[Math.round(yChannel[pixelY * width + px])]++;
+              hist[Math.round(yChannel[pixelY * width + pixelX])]++;
             }
           }
         }
