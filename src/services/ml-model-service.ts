@@ -85,7 +85,7 @@ class ModelServiceController {
     console.log("Starting analysis with pre-loaded model...");
 
     try {
-      const imageTensor = await this.preprocessImage(input.photoDataUri);
+      const imageTensor = await this.preprocessImageForClassification(input.photoDataUri);
 
       const feeds: Record<string, Tensor> = {};
       feeds[this.session.inputNames[0]] = imageTensor;
@@ -123,7 +123,7 @@ class ModelServiceController {
     console.log("Starting lesion segmentation...");
 
     try {
-        const imageTensor = await this.preprocessImage(imageDataUri, 512); // Use 512 for segmentation model
+        const imageTensor = await this.preprocessImageForSegmentation(imageDataUri);
         const feeds = { [this.segmentationSession.inputNames[0]]: imageTensor };
         const outputMap = await this.segmentationSession.run(feeds);
         const maskTensor = outputMap[this.segmentationSession.outputNames[0]];
@@ -193,8 +193,38 @@ class ModelServiceController {
     return canvas.toDataURL();
   }
 
+  private async preprocessImageForSegmentation(imageDataUri: string): Promise<Tensor> {
+    const size = 512;
+    const image = new Image();
+    image.src = imageDataUri;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+    });
 
-  private async preprocessImage(imageDataUri: string, size: number = 224): Promise<Tensor> {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Could not get canvas context');
+    
+    ctx.drawImage(image, 0, 0, size, size);
+    const imgData = ctx.getImageData(0, 0, size, size);
+    const { data } = imgData;
+    const float32Data = new Float32Array(1 * 3 * size * size);
+
+    // This loop converts the image to a [0, 1] range tensor (C x H x W)
+    for (let i = 0; i < size * size; i++) {
+      float32Data[i] = data[i * 4] / 255.0; // R
+      float32Data[i + size * size] = data[i * 4 + 1] / 255.0; // G
+      float32Data[i + 2 * size * size] = data[i * 4 + 2] / 255.0; // B
+    }
+    
+    return new Tensor('float32', float32Data, [1, 3, size, size]);
+  }
+
+
+  private async preprocessImageForClassification(imageDataUri: string, size: number = 224): Promise<Tensor> {
     const image = new Image();
     image.src = imageDataUri;
     await new Promise((resolve, reject) => {
@@ -444,5 +474,3 @@ export const ModelService = new (class {
     return service.segmentLesions(imageDataUri);
   }
 })();
-
-    
