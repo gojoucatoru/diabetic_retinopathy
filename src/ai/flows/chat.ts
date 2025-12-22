@@ -18,6 +18,7 @@ const structuredResponseSchema = z.object({
 
 const isMedicalQueryPrompt = ai.definePrompt({
   name: 'isMedicalQuery',
+  model: 'googleai/gemini-1.5-flash',
   input: {
     schema: z.object({
       history: ChatHistorySchema,
