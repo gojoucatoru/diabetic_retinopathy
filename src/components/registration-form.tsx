@@ -5,12 +5,12 @@ import { useEffect, useState } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { cn } from '@/lib/utils';
-import { registerPatient, seedDatabase } from '@/lib/actions';
+import { registerPatient } from '@/lib/actions';
 import { useToast } from '@/hooks/use-toast';
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { CalendarIcon, CheckCircle2, Loader2, Database } from 'lucide-react';
+import { CalendarIcon, CheckCircle2, Loader2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Calendar } from './ui/calendar';
 import { format } from 'date-fns';
@@ -18,25 +18,22 @@ import { Textarea } from './ui/textarea';
 import { registrationSchema, type RegistrationFormValues } from '@/lib/types';
 import { useAuth } from '@/hooks/use-auth';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-
 
 export function RegistrationForm() {
     const { toast } = useToast();
-    const { user, isLoading } = useAuth();
+    const { user } = useAuth();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSubmitted, setIsSubmitted] = useState(false);
-    const [isSeeding, setIsSeeding] = useState(false);
-    const [isSeedDone, setIsSeedDone] = useState(false);
 
     const form = useForm<RegistrationFormValues>({
         resolver: zodResolver(registrationSchema),
         defaultValues: {
-            userType: undefined,
+            userType: user ? 'patient' : undefined,
             name: '',
             email: '',
             phone: '',
             address: '',
+            password: '',
             licenseNumber: '',
             specialization: '',
             dob: undefined,
@@ -45,14 +42,6 @@ export function RegistrationForm() {
     });
     
     const userType = form.watch('userType');
-
-    useEffect(() => {
-        if (!isLoading) {
-            // Once auth state is loaded, set the userType
-            const typeToSet = user ? 'patient' : 'professional';
-            form.setValue('userType', typeToSet, { shouldValidate: true, shouldDirty: true });
-        }
-    }, [user, isLoading, form]);
 
     const onSubmit: SubmitHandler<RegistrationFormValues> = async (values) => {
         setIsSubmitting(true);
@@ -70,18 +59,10 @@ export function RegistrationForm() {
         }
     }
     
-     const handleSeed = async () => {
-        setIsSeeding(true);
-        const result = await seedDatabase();
-        if (result.error) {
-             toast({ variant: 'destructive', title: 'Seeding Failed', description: result.message });
-        } else {
-             toast({ title: 'Success!', description: result.message });
-             setIsSeedDone(true);
-        }
-        setIsSeeding(false);
-    }
-
+    const title = userType === 'patient' ? "Register a New Patient" : "Create a Professional Account";
+    const description = userType === 'patient' 
+        ? "Enter the details for the new patient." 
+        : "Join SightRisk to start analyzing retinal images.";
 
     if (isSubmitted) {
         return (
@@ -89,8 +70,9 @@ export function RegistrationForm() {
                 <CheckCircle2 className="w-16 h-16 mx-auto text-green-500 mb-4" />
                 <h3 className="text-2xl font-bold mb-2">Registration Successful!</h3>
                 <p className="text-muted-foreground">
-                    Thank you for registering. The new profile is now available.
+                    The new profile is now available.
                 </p>
+                <Button onClick={() => form.reset()} className="mt-4">Register Another</Button>
             </div>
         );
     }
@@ -99,8 +81,53 @@ export function RegistrationForm() {
         <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
                 
-                {/* This field is now hidden and set programmatically */}
-                <input type="hidden" {...form.register('userType')} />
+                {!user && (
+                    <FormField
+                        control={form.control}
+                        name="userType"
+                        render={({ field }) => (
+                            <FormItem className="space-y-3">
+                                <FormLabel>Account Type</FormLabel>
+                                <FormControl>
+                                    <RadioGroup
+                                        onValueChange={field.onChange}
+                                        defaultValue={field.value}
+                                        className="flex flex-col space-y-1"
+                                    >
+                                        <FormItem className="flex items-center space-x-3 space-y-0">
+                                            <FormControl>
+                                                <RadioGroupItem value="professional" />
+                                            </FormControl>
+                                            <FormLabel className="font-normal">
+                                                Medical Professional
+                                            </FormLabel>
+                                        </FormItem>
+                                        <FormItem className="flex items-center space-x-3 space-y-0">
+                                            <FormControl>
+                                                <RadioGroupItem value="patient" />
+                                            </FormControl>
+                                            <FormLabel className="font-normal">
+                                                Patient
+                                            </FormLabel>
+                                        </FormItem>
+                                    </RadioGroup>
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+                )}
+
+                {/* This field is now hidden if a user is logged in, otherwise shown */}
+                {user && <input type="hidden" {...form.register('userType')} value="patient" />}
+
+                {userType && (
+                    <>
+                        <h3 className="text-xl font-semibold border-b pb-2">{title}</h3>
+                        <p className="text-sm text-muted-foreground">{description}</p>
+                    </>
+                )}
+
 
                 <FormField
                     control={form.control}
@@ -128,7 +155,7 @@ export function RegistrationForm() {
                         </FormItem>
                     )}
                 />
-                    <FormField
+                <FormField
                     control={form.control}
                     name="phone"
                     render={({ field }) => (
@@ -137,14 +164,14 @@ export function RegistrationForm() {
                             <FormControl>
                                 <Input type="tel" placeholder="e.g., +1234567890" {...field} />
                             </FormControl>
-                                <FormDescription>
-                                Please include your country code (e.g., +1 for USA).
+                            <FormDescription>
+                                Please include the country code (e.g., +1 for USA).
                             </FormDescription>
                             <FormMessage />
                         </FormItem>
                     )}
                 />
-                    <FormField
+                <FormField
                     control={form.control}
                     name="address"
                     render={({ field }) => (
@@ -271,10 +298,23 @@ export function RegistrationForm() {
                                 </FormItem>
                             )}
                         />
+                        <FormField
+                            control={form.control}
+                            name="password"
+                            render={({ field }) => (
+                                <FormItem>
+                                    <FormLabel>Password</FormLabel>
+                                    <FormControl>
+                                        <Input type="password" placeholder="Create a secure password" {...field} />
+                                    </FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )}
+                        />
                     </>
                 )}
                 
-                <Button type="submit" className="w-full bg-accent hover:bg-accent/90" disabled={!userType || isSubmitting || isLoading}>
+                <Button type="submit" className="w-full bg-accent hover:bg-accent/90" disabled={!userType || isSubmitting}>
                     {isSubmitting ? (
                         <>
                             <Loader2 className="mr-2 h-4 w-4 animate-spin" />

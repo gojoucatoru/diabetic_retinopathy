@@ -23,6 +23,13 @@ export async function addPatient(data: RegistrationFormValues): Promise<string> 
     const collectionPath = data.userType === 'patient' ? 'patients' : 'professionals';
     const collectionRef = collection(db, collectionPath);
     
+    // Check if user with phone number already exists
+    const q = query(collectionRef, where("phone", "==", data.phone), limit(1));
+    const querySnapshot = await getDocs(q);
+    if (!querySnapshot.empty) {
+        throw new Error(`A ${data.userType} with this phone number already exists.`);
+    }
+
     const commonData = {
         patientName: data.name,
         phone: data.phone,
@@ -32,26 +39,27 @@ export async function addPatient(data: RegistrationFormValues): Promise<string> 
         createdAt: Timestamp.now(),
     };
 
-    let docRef;
+    let docData;
 
     if (data.userType === 'patient' && data.dob) {
-         docRef = await addDoc(collectionRef, {
+         docData = {
             ...commonData,
             dob: Timestamp.fromDate(data.dob),
             age: calculateAge(data.dob),
-        });
+        };
     } else if (data.userType === 'professional' && data.password) {
         const hashedPassword = await hash(data.password, 10);
-        docRef = await addDoc(collectionRef, {
+        docData = {
             ...commonData,
             licenseNumber: data.licenseNumber,
             specialization: data.specialization,
             password: hashedPassword,
-        });
+        };
     } else {
         throw new Error('Invalid user type or missing required fields.');
     }
     
+    const docRef = await addDoc(collectionRef, docData);
     await updateDoc(docRef, { patientId: docRef.id });
 
     console.log(`Added document with ID: ${docRef.id} to ${collectionPath}`);
@@ -310,75 +318,4 @@ export async function getAllFromCollection(collectionName: 'patients' | 'profess
     const collRef = collection(db, collectionName);
     const snapshot = await getDocs(collRef);
     return Promise.all(snapshot.docs.map(doc => docToPatientDetails(doc)));
-}
-
-const mockPatients = [
-  { userType: 'patient' as const, name: 'Eleanor Vance', email: 'eleanor.v@example.com', phone: '+1234567890', dob: subYears(new Date(), 45), address: '123 Maple St, Springfield', gender: 'Female' as const },
-  { userType: 'patient' as const, name: 'Marcus Rivera', email: 'm.rivera@example.com', phone: '+1987654321', dob: subYears(new Date(), 62), address: '456 Oak Ave, Shelbyville', gender: 'Male' as const },
-  { userType: 'patient' as const, name: 'Chloe Chen', email: 'chloe.chen@example.com', phone: '+1555123456', dob: subYears(new Date(), 53), address: '789 Pine Ln, Capital City', gender: 'Female' as const },
-];
-
-const mockProfessionals = [
-  { userType: 'professional' as const, name: 'Dr. Nitin Arora', email: 'dr.nitin@clinic.com', phone: '+1800111222', specialization: 'Ophthalmologist', licenseNumber: 'OP54321', address: '101 Vision Ct, Meditown', gender: 'Male' as const, password: 'password123'},
-  { userType: 'professional' as const, name: 'Dr. Amrita Dahiya', email: 'dr.amrita@clinic.com', phone: '+1800333444', specialization: 'Retina Specialist', licenseNumber: 'OP65432', address: '202 Lens Ave, Healthburg', gender: 'Female' as const, password: 'password123'},
-];
-
-const mockScreeningLevels: PatientScreening['drClassification'][] = ['No DR', 'Mild', 'Moderate', 'Severe', 'Proliferative'];
-
-export async function seedMockData() {
-    console.log("Checking if seeding is needed...");
-
-    // Seed Professionals if empty
-    const profsRef = collection(db, "professionals");
-    const profSnapshot = await getDocs(query(profsRef, limit(1)));
-    if (profSnapshot.empty) {
-        console.log("Seeding mock professionals...");
-        for (const prof of mockProfessionals) {
-            await addPatient(prof);
-        }
-    } else {
-        // If professionals exist, let's just ensure they have hashed passwords
-        const allProfsSnapshot = await getDocs(profsRef);
-        for(const profDoc of allProfsSnapshot.docs) {
-            const data = profDoc.data();
-            if (data.password && !data.password.startsWith('$2a$')) {
-                console.log(`Updating password for ${data.patientName}`);
-                const hashedPassword = await hash(data.password, 10);
-                await updateDoc(profDoc.ref, { password: hashedPassword });
-            }
-        }
-    }
-
-    // Seed Patients if empty
-    const patientsRef = collection(db, "patients");
-    const patientSnapshot = await getDocs(query(patientsRef, limit(1)));
-    if (patientSnapshot.empty) {
-        console.log("Seeding mock patients...");
-        const patientIds: string[] = [];
-        for (const patient of mockPatients) {
-            const patientId = await addPatient(patient);
-            patientIds.push(patientId);
-        }
-
-        // Seed Screenings for the new mock patients
-        console.log("Seeding mock screenings...");
-        let currentDate = new Date();
-        for (const patientId of patientIds) {
-            const numScreenings = Math.floor(Math.random() * 3) + 1; // 1 to 3 screenings per patient
-            for (let i = 0; i < numScreenings; i++) {
-                const screeningDate = addDays(currentDate, -(i * 90 + Math.random() * 30)); // Screenings every ~3-4 months
-                await addScreening(patientId, {
-                    drClassification: mockScreeningLevels[Math.floor(Math.random() * mockScreeningLevels.length)],
-                    confidenceScore: Math.random() * (0.99 - 0.8) + 0.8,
-                    photoDataUri: 'https://placehold.co/400x400.png',
-                    reportSummary: 'This is an automatically generated mock screening report for demonstration purposes.',
-                    bloodPressure: `${Math.floor(Math.random() * 20) + 110}/${Math.floor(Math.random() * 20) + 70}`,
-                    heartRate: `${Math.floor(Math.random() * 30) + 60}`,
-                    hba1c: `${(Math.random() * (9 - 5.5) + 5.5).toFixed(1)}`,
-                });
-            }
-        }
-    }
-
-    console.log("Seeding check complete.");
 }

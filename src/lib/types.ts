@@ -1,8 +1,9 @@
+
 import { z } from 'zod';
 
 export const loginSchema = z.object({
-  name: z.string().min(2, 'Name is required.'),
   phone: z.string().regex(/^\+?[1-9]\d{9,14}$/, 'Please enter a valid phone number with country code.'),
+  password: z.string().min(1, 'Password is required.'),
 });
 
 export type LoginValues = z.infer<typeof loginSchema>;
@@ -19,9 +20,18 @@ export const registrationSchema = z.object({
     gender: z.enum(['Male', 'Female', 'Other'], {
         required_error: "Please select a gender."
     }),
+    password: z.string().optional(),
     licenseNumber: z.string().optional(),
     specialization: z.string().optional(),
     dob: z.date().optional(),
+}).refine(data => {
+    if (data.userType === 'professional') {
+        return !!data.password && data.password.length >= 8;
+    }
+    return true;
+}, {
+    message: 'Password must be at least 8 characters for professionals.',
+    path: ['password'],
 }).refine(data => {
     if (data.userType === 'professional') {
         return !!data.licenseNumber && data.licenseNumber.length > 0;

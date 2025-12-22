@@ -15,11 +15,10 @@ import {
   ChatState,
   DetectDiabeticRetinopathyOutputSchema,
 } from '@/lib/types';
-import { addPatient, getPatientDetails, getPatientDetailsByPhoneNumber, findMedicalProfessional, getAllScreenings, getScreeningDetails as getScreeningDetailsService, addScreening as addScreeningService, seedMockData } from '@/services/patient-service';
+import { addPatient, getPatientDetails, getPatientDetailsByPhoneNumber, findMedicalProfessional, getAllScreenings, getScreeningDetails as getScreeningDetailsService, addScreening as addScreeningService } from '@/services/patient-service';
 import { ai } from '@/ai/genkit';
-import { config } from 'dotenv';
 import { z } from 'zod';
-import { hash } from 'bcryptjs';
+import { compare } from 'bcryptjs';
 
 // This is the combined schema that represents the data sent from the client
 // after both patient info is submitted and analysis is complete.
@@ -142,10 +141,10 @@ export async function loginProfessional(values: LoginValues): Promise<LoginState
     try {
         const professional = await findMedicalProfessional(validatedFields.data.phone);
         if (!professional) {
-             return { message: 'Invalid credentials. Please check phone number.', error: true };
+             return { message: 'Invalid credentials. User not found.', error: true };
         }
-
-        const isPasswordValid = await hash(validatedFields.data.password, professional.password);
+        
+        const isPasswordValid = await compare(validatedFields.data.password, professional.password);
 
         if (isPasswordValid) {
             const { password, ...user } = professional;
@@ -285,14 +284,4 @@ export async function analyzePatientData(
       error: true,
     };
   }
-}
-
-export async function seedDatabase(): Promise<{message: string, error?: boolean}> {
-    try {
-        await seedMockData();
-        return { message: 'Database seeded successfully!' };
-    } catch(e) {
-        const err = e as Error;
-        return { message: `Failed to seed database: ${err.message}`, error: true };
-    }
 }
