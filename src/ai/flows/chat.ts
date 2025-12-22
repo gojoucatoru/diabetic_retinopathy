@@ -3,7 +3,6 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'zod';
-import { DRKnowledgeBase } from '@/services/chatbot/DRKnowledgeBase';
 import { ChatMessage, ChatMessageSchema } from '@/lib/types';
 
 const ChatHistorySchema = z.array(ChatMessageSchema);
@@ -67,15 +66,5 @@ export async function continueChat(
     return "I'm sorry, I was unable to process that. Could you please rephrase?";
   }
 
-  if (output.isMedicalQuery) {
-    const knowledgeBaseResponse =
-      DRKnowledgeBase.getInstance().searchKnowledgeBase(prompt);
-    if (knowledgeBaseResponse) {
-      return knowledgeBaseResponse;
-    }
-  }
-
   return output.response;
 }
-
-    
