@@ -125,7 +125,7 @@ export async function findMedicalProfessional(name: string, phoneNumber: string)
     return docToPatientDetails(querySnapshot.docs[0]);
 }
 
-export async function addScreening(patientId: string, analysisData: Omit<PatientScreening, 'screeningId' | 'patient' | 'date'> & { photoDataUri: string, reportSummary: string }): Promise<string> {
+export async function addScreening(patientId: string, analysisData: Omit<PatientScreening, 'screeningId' | 'patient' | 'date'> & { photoDataUri: string, reportSummary: string, camHeatmapDataUri?: string }): Promise<string> {
     const screeningRef = collection(db, "screenings");
     const docRef = await addDoc(screeningRef, {
         ...analysisData,
@@ -165,7 +165,7 @@ export async function getAllScreenings(): Promise<PatientScreening[]> {
     return screenings.filter((s): s is PatientScreening => s !== null);
 }
 
-export async function getScreeningDetails(screeningId: string): Promise<(PatientScreening & { reportSummary: string; photoDataUri: string; }) | null> {
+export async function getScreeningDetails(screeningId: string): Promise<(PatientScreening & { reportSummary: string; photoDataUri: string; camHeatmapDataUri?: string }) | null> {
     const docRef = doc(db, 'screenings', screeningId);
     const docSnap = await getDoc(docRef);
 
@@ -190,6 +190,7 @@ export async function getScreeningDetails(screeningId: string): Promise<(Patient
         bloodPressure: data.bloodPressure,
         heartRate: data.heartRate,
         hba1c: data.hba1c,
+        camHeatmapDataUri: data.camHeatmapDataUri,
     };
 }
 

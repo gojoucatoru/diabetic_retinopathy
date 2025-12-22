@@ -58,7 +58,7 @@ export type ScreeningListState = {
 
 export type ScreeningDetailState = {
     message: string;
-    data?: PatientScreening & { reportSummary: string; photoDataUri: string; };
+    data?: PatientScreening & { reportSummary: string; photoDataUri: string; camHeatmapDataUri?: string };
     error?: boolean;
 }
 
@@ -236,6 +236,7 @@ export async function analyzePatientData(
       bloodPressure,
       heartRate,
       hba1c,
+      camHeatmapDataUri
     });
 
     return {
