@@ -3,42 +3,18 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'zod';
+import {
+  continueChat as continueChatFlow
+} from '@/services/chatbot/HybridAIService';
+import { ChatMessage } from '@/lib/types';
 
-export const ChatMessageSchema = z.object({
-  role: z.enum(['user', 'assistant']),
-  content: z.string(),
-});
-export type ChatMessage = z.infer<typeof ChatMessageSchema>;
-
-const ChatHistorySchema = z.array(ChatMessageSchema);
-
-export const chatFlow = ai.defineFlow(
-  {
-    name: 'chatFlow',
-    inputSchema: z.object({
-      history: ChatHistorySchema,
-      prompt: z.string(),
-    }),
-    outputSchema: z.string(),
-  },
-  async ({ history, prompt }) => {
-    const llmHistory = history.map((msg) => ({
-      role: msg.role === 'user' ? ('user' as const) : ('model' as const),
-      content: [{ text: msg.content }],
-    }));
-
-    const response = await ai.generate({
-      prompt,
-      history: llmHistory,
-    });
-
-    return response.text;
-  }
-);
 
 export async function continueChat(
   prompt: string,
   history: ChatMessage[]
 ): Promise<string> {
-  return await chatFlow({ history, prompt });
+  if (!prompt) {
+    return "I can't help if you don't ask a question!";
+  }
+  return await continueChatFlow(prompt, history);
 }

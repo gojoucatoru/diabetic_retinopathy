@@ -137,11 +137,11 @@ export type MedicalNote = {
   content: string;
 };
 
-export type ChatMessage = {
-  role: 'user' | 'assistant';
-  content: string;
-  suggestions?: string[];
-};
+export const ChatMessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+});
+export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
 export type ChatState = {
   role: 'assistant';
